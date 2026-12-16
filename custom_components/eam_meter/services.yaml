@@ -1,2 +1,8 @@
 # Names and descriptions are in strings.json and translations/
 submit_readout:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: eam_meter

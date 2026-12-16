@@ -1,10 +1,15 @@
 {
   "domain": "eam_meter",
   "name": "EAM Meter Readout",
-  "version": "1.0.0",
-  "documentation": "https://github.com/Julian0021/ha-eam-meter",
-  "requirements": ["requests"],
-  "codeowners": ["@Julian0021"],
+  "codeowners": [
+    "@Julian0021"
+  ],
   "config_flow": true,
-  "iot_class": "cloud_polling"
+  "documentation": "https://github.com/Julian0021/ha-eam-meter",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/Julian0021/ha-eam-meter/issues",
+  "requirements": [
+    "requests"
+  ],
+  "version": "1.0.1"
 }

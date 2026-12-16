@@ -25,23 +25,37 @@
         "data": {
           "delivery_point": "Lieferstelle"
         }
+      },
+      "reauth_confirm": {
+        "title": "Erneut anmelden",
+        "description": "Das Portal hat das Passwort für {username} abgelehnt. Geben Sie das aktuelle Passwort ein.",
+        "data": {
+          "password": "Passwort"
+        }
       }
     },
     "error": {
       "cannot_connect": "Verbindung zum EAM Portal fehlgeschlagen",
       "invalid_auth": "Ungültiger Benutzername oder Passwort",
-      "unknown": "Ein unerwarteter Fehler ist aufgetreten",
-      "password_required": "Geben Sie das Passwort für den neuen Benutzernamen ein"
+      "password_required": "Geben Sie das Passwort für den neuen Benutzernamen ein",
+      "account_not_found": "Diesem Zähler konnte kein Vertragskonto zugeordnet werden. Geben Sie im Portal einen ersten Zählerstand ein und versuchen Sie es erneut."
     },
     "abort": {
       "already_configured": "Diese Lieferstelle ist bereits konfiguriert",
-      "reconfigure_successful": "Die Konfiguration wurde aktualisiert"
+      "reconfigure_successful": "Die Konfiguration wurde aktualisiert",
+      "reauth_successful": "Anmeldung erfolgreich"
     }
   },
   "services": {
     "submit_readout": {
       "name": "Zählerstand übermitteln",
-      "description": "Übermittelt den aktuellen Zählerstand an das EAM Portal"
+      "description": "Übermittelt den aktuellen Zählerstand an das EAM Portal",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integrationseintrag",
+          "description": "Der Eintrag, für den ein Zählerstand übermittelt wird. Nur nötig, wenn es mehrere gibt."
+        }
+      }
     }
   },
   "exceptions": {
@@ -57,23 +71,38 @@
     "readout_must_be_positive": {
       "message": "Zählerstand muss größer als 0 sein"
     },
-    "coordinator_not_found": {
-      "message": "Datenkoordinator nicht gefunden"
-    },
     "readout_too_low": {
       "message": "Zählerstand ({new_value} kWh) muss größer sein als der letzte übermittelte Zählerstand ({last_value} kWh)"
     },
     "already_submitted_this_month": {
       "message": "Für diesen Monat wurde bereits am {date} ein Zählerstand übermittelt"
     },
-    "post_failed": {
-      "message": "Übermittlung des Zählerstands fehlgeschlagen"
-    },
     "submit_failed": {
       "message": "Übermittlung fehlgeschlagen: {error}"
     },
     "not_confirmed": {
-      "message": "Der Zählerstand {value} kWh wurde gesendet, erscheint aber nicht in der Historie des Portals. Prüfen Sie das Portal, bevor Sie erneut übermitteln."
+      "message": "Der Zählerstand {value} kWh wurde gesendet, konnte aber nicht bestätigt werden. Möglicherweise wurde er trotzdem erfasst. Prüfen Sie das Portal, bevor Sie erneut übermitteln."
+    },
+    "entry_required": {
+      "message": "EAM Meter ist mehrfach eingerichtet. Wählen Sie den Eintrag mit config_entry_id aus."
+    },
+    "entry_not_loaded": {
+      "message": "Der EAM Meter Eintrag existiert nicht oder ist nicht geladen"
+    },
+    "invalid_unit": {
+      "message": "Die Entität muss eine Energieeinheit wie kWh haben, hat aber: {unit}"
+    },
+    "stale_readout": {
+      "message": "Die Entität {entity_id} hat seit mehr als 24 Stunden keinen Wert gemeldet"
+    },
+    "invalid_auth": {
+      "message": "Das Portal hat den Benutzernamen oder das Passwort abgelehnt"
+    },
+    "form_closed": {
+      "message": "Das Portal nimmt derzeit keinen Zählerstand für diesen Zähler an. Möglicherweise wurde heute bereits einer übermittelt."
+    },
+    "multiple_registers": {
+      "message": "Der Zähler hat mehrere Zählwerke und wird nicht unterstützt"
     }
   }
 }

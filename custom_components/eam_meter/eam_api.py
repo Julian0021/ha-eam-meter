@@ -9,8 +9,41 @@ from typing import NamedTuple
 _LOGGER = logging.getLogger(__name__)
 
 
+# Seconds to wait for a connection and for a response
+TIMEOUT = (10, 30)
+
+
 class EamAuthError(ValueError):
     """The portal rejected the username or password."""
+
+
+class EamAccountNotFoundError(ValueError):
+    """No contract account could be matched to the meter."""
+
+
+class EamFormClosedError(ValueError):
+    """The portal currently offers no field for a reading."""
+
+
+class EamUncertainError(Exception):
+    """A reading was sent, but the portal's response was lost or an error."""
+
+
+class Readout(NamedTuple):
+    """A reading recorded by the portal."""
+
+    date: date
+    value: int
+
+
+class MeterForm(NamedTuple):
+    """The reading form of a delivery point."""
+
+    selected_read: str
+    meters: frozenset[str]
+    # Meter-specific parts of the input ids, "abl_<device id>_<register>"
+    field_prefixes: tuple[str, ...]
+    max_digits: int | None
 
 
 class DeliveryPoint(NamedTuple):
@@ -56,11 +89,18 @@ def _visible_text(html: str) -> str:
     return " ".join(unescape(re.sub(r'<[^>]*>', ' ', html)).split())
 
 
-def _inline_scripts(html: str) -> str:
-    """Return the inline scripts of a portal page with session keys masked."""
-    scripts = re.findall(r'<script\b[^>]*>(.*?)</script>', html, re.DOTALL | re.IGNORECASE)
-    text = " ".join(" ".join(scripts).split())
-    return re.sub(r'[A-Fa-f0-9]{24,}', '<redacted>', text)
+def _log_reply(html: str, session_key: str) -> None:
+    """Log the reply to a submission, which says why a reading was rejected."""
+    if not _LOGGER.isEnabledFor(logging.DEBUG):
+        return
+    # The dropdown only holds the addresses of the delivery points
+    page = re.sub(r'<select\b.*?</select>', ' ', html, flags=re.DOTALL)
+    page = page.replace(session_key, "<redacted>")
+    scripts = re.findall(r'<script\b[^>]*>(.*?)</script>', page, re.DOTALL | re.IGNORECASE)
+    _LOGGER.debug("Submit readout: portal reply: %s", _visible_text(page)[:10000])
+    _LOGGER.debug(
+        "Submit readout: reply scripts: %s", " ".join(" ".join(scripts).split())[:5000]
+    )
 
 
 def get_session_key(url: str, user: str, pwd: str) -> str:
@@ -88,7 +128,7 @@ def get_session_key(url: str, user: str, pwd: str) -> str:
         "passwd": (None, pwd),
     }
 
-    response = requests.post(url, files=files)
+    response = requests.post(url, files=files, timeout=TIMEOUT)
     _log_response("Login", response)
     response.raise_for_status()
 
@@ -113,7 +153,7 @@ def _request_page(
         "sessionkey": (None, session_key),
         **{name: (None, value) for name, value in fields.items()},
     }
-    response = requests.post(main_url, files=files)
+    response = requests.post(main_url, files=files, timeout=TIMEOUT)
     _log_response(step, response)
     response.raise_for_status()
     return response.text
@@ -251,6 +291,63 @@ def _parse_rows(html: str) -> list[dict[str, str]]:
     return rows
 
 
+def _row_meter(row: dict[str, str]) -> str:
+    """Return the meter number of a history row like "<number> (ET)"."""
+    meter = unescape(row.get("Zählernummer", "")).split()
+    if not meter:
+        raise ValueError("Meter number not found in the history")
+    return meter[0]
+
+
+def _parse_meters(html: str) -> frozenset[str]:
+    """Return the numbers of the meters shown in the reading form."""
+    meters = frozenset(re.findall(r'Gerät:\s*([^\s|<]+)', html))
+    if not meters:
+        raise ValueError("Meter number not found in the reading form")
+    return meters
+
+
+def _parse_readouts(
+    rows: list[dict[str, str]], meters: frozenset[str]
+) -> tuple[list[Readout], list[date | None]]:
+    """
+    Read the history rows of the given meters.
+
+    The history also lists replaced meters and may list other delivery points.
+
+    Returns:
+        Tuple of (readings, dates of unreadable rows). A date is None if it
+        could not be read either.
+    """
+    readouts = []
+    unreadable: list[date | None] = []
+    for row in rows:
+        if _row_meter(row) not in meters:
+            continue
+
+        value_text = row["Zählerstand"]
+        date_text = row.get("Datum", "")
+        _LOGGER.debug("Meter history: row with date %r, value %r", date_text, value_text)
+        try:
+            readout_date = datetime.strptime(date_text, "%d.%m.%Y").date()
+        except ValueError:
+            _LOGGER.warning("Unexpected readout date: %r", date_text)
+            unreadable.append(None)
+            continue
+
+        # Decimals are dropped, as the portal only accepts whole kWh
+        value = re.fullmatch(r'(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?\s*kWh', value_text)
+        if not value:
+            _LOGGER.warning("Unexpected readout value: %r", value_text)
+            unreadable.append(readout_date)
+            continue
+
+        readouts.append(Readout(readout_date, int(value.group(1).replace('.', ''))))
+
+    _LOGGER.debug("Meter history: %d readouts", len(readouts))
+    return readouts, unreadable
+
+
 def resolve_delivery_point(
     session_key: str, main_url: str, delivery_point: str | None
 ) -> tuple[DeliveryPoint, str | None]:
@@ -270,164 +367,166 @@ def resolve_delivery_point(
         None if the portal login has only one.
 
     Raises:
-        ValueError: If no matching contract account is found
+        EamAccountNotFoundError: If no contract account has readings of the meter
+        ValueError: If a page has an unexpected format
         requests.RequestException: If the HTTP request fails
     """
     html, selected = _open_meter_form(session_key, main_url, delivery_point)
     point = DeliveryPoint(_delivery_point_id(selected), selected.label)
-    meters = set(re.findall(r'Gerät:\s*([^\s|<]+)', html))
+    meters = _parse_meters(html)
 
     html = _request_page("Meter history", session_key, main_url, "menu$METERHISTORY")
     accounts = _parse_options(html, "vertragskonto")
     if not accounts:
         return point, None
-    if not meters:
-        raise ValueError("Meter number not found in the reading form")
 
+    # A former contract account may still list the meter, so use the latest one
+    candidates = []
     for account in accounts:
-        html = _open_history(session_key, main_url, account.value)
-        numbers = {row.get("Zählernummer", "").split(" ")[0] for row in _parse_rows(html)}
-        if meters & numbers:
-            return point, account.value
+        rows = _parse_rows(_open_history(session_key, main_url, account.value))
+        readouts, _ = _parse_readouts(rows, meters)
+        if readouts:
+            candidates.append((max(readouts).date, account.value))
 
-    raise ValueError("No contract account found for the selected meter")
+    if not candidates:
+        raise EamAccountNotFoundError("No contract account found for the selected meter")
+    candidates.sort(reverse=True)
+    if len(candidates) > 1 and candidates[0][0] == candidates[1][0]:
+        raise ValueError("Several contract accounts match the selected meter")
+    return point, candidates[0][1]
 
 
 def get_meter_form(
     session_key: str, main_url: str, delivery_point: str
-) -> tuple[str, str]:
+) -> MeterForm:
     """
-    Get the form values needed to submit a reading.
-
-    Args:
-        session_key: The session key from login
-        main_url: The main URL
-        delivery_point: The configured delivery point ID
-
-    Returns:
-        Tuple of (selected_read, field_prefix), where field_prefix is the
-        meter-specific part of the input ids, e.g. "abl_<device id>_<register>"
+    Open the reading form of the configured delivery point.
 
     Raises:
-        ValueError: If the delivery point or a single meter register is not found
+        ValueError: If the delivery point or the meter number is not found
         requests.RequestException: If the HTTP request fails
     """
     html, selected = _open_meter_form(session_key, main_url, delivery_point)
+    meters = _parse_meters(html)
 
     # The portal identifies the reading inputs by id; they have no name attribute
-    prefixes = set(re.findall(r'id=["\'](abl_\d+_\d+)_ablesungV["\']', html))
-
-    if not prefixes:
-        raise ValueError("Meter reading field not found")
-
-    if len(prefixes) > 1:
-        raise ValueError("Multiple meter registers found, only one is supported")
-
-    return selected.value, prefixes.pop()
+    prefixes = tuple(sorted(set(re.findall(r'id="(abl_\d+_\d+)_ablesungV"', html))))
+    digits = [
+        int(value)
+        for field in re.findall(r'<input\b[^>]*\bid="abl_\d+_\d+_ablesungV"[^>]*>', html)
+        for value in re.findall(r'\bmaxlength="(\d+)"', field)
+    ]
+    return MeterForm(selected.value, meters, prefixes, min(digits, default=None))
 
 
-def post_readout(
+def get_readouts(
     session_key: str,
-    selected_read: str,
-    field_prefix: str,
-    readout_kwh: int,
     main_url: str,
-) -> bool:
+    contract_account: str | None,
+    meters: frozenset[str],
+) -> tuple[list[Readout], list[date | None]]:
+    """Get the recorded readings of the given meters, see _parse_readouts."""
+    rows = _parse_rows(_open_history(session_key, main_url, contract_account))
+    if not rows:
+        # This may also be an error page, so never treat it as "no readings yet"
+        raise ValueError("No readings found in the portal's history")
+    return _parse_readouts(rows, meters)
+
+
+def get_last_readout(
+    session_key: str,
+    main_url: str,
+    contract_account: str | None,
+    meters: frozenset[str],
+) -> Readout | None:
     """
-    Post meter readout to the EAM portal.
-    
-    Args:
-        session_key: The session key from login
-        selected_read: The selected read value from the meter form
-        field_prefix: The meter-specific input id prefix from the meter form
-        readout_kwh: The meter reading in kWh
-        main_url: The main URL
-    
-    Returns:
-        True if successful, False otherwise
-    
+    Get the newest reading, or None if only other meters have readings.
+
+    None is expected after a meter was replaced.
+
     Raises:
-        ValueError: If readout is invalid
+        ValueError: If a row that may be the newest one cannot be read
         requests.RequestException: If the HTTP request fails
     """
-    if readout_kwh < 0:
-        raise ValueError("Readout must be a non-negative integer value")
+    readouts, unreadable = get_readouts(session_key, main_url, contract_account, meters)
+    # Readings only increase, so the highest one of a day is the newest
+    newest = max(readouts, default=None)
+    if any(day is None or newest is None or day >= newest.date for day in unreadable):
+        raise ValueError("The newest readout has an unexpected format")
+    return newest
 
-    if not selected_read:
-        raise ValueError("Selected read value is required")
 
-    if not field_prefix:
-        raise ValueError("Field prefix is required")
-    
-    today = date.today().isoformat()
-    
+def fetch_state(
+    username: str,
+    password: str,
+    main_url: str,
+    delivery_point: str,
+    contract_account: str | None,
+) -> tuple[str, MeterForm, Readout | None]:
+    """Log in and return the session key, the reading form and the newest reading."""
+    session_key = get_session_key(main_url, username, password)
+    form = get_meter_form(session_key, main_url, delivery_point)
+    return (
+        session_key,
+        form,
+        get_last_readout(session_key, main_url, contract_account, form.meters),
+    )
+
+
+def submit_readout(
+    session_key: str,
+    main_url: str,
+    delivery_point: str,
+    expected: MeterForm,
+    readout_kwh: int,
+    readout_date: date,
+) -> None:
+    """
+    Send a reading. This does not show whether the portal recorded it.
+
+    Raises:
+        EamUncertainError: If the reading was sent, but the response is missing
+            or an error. The portal may have recorded it.
+        EamFormClosedError: If the portal offers no field for a reading
+        ValueError: If the form changed. Nothing was sent.
+        requests.RequestException: If opening the form fails. Nothing was sent.
+    """
+    # The history was opened since, so bring the session back to the form
+    form = get_meter_form(session_key, main_url, delivery_point)
+    if not form.field_prefixes:
+        raise EamFormClosedError("The portal offers no field for a reading")
+    if form != expected:
+        raise ValueError("The reading form changed during the submission")
+    if len(form.field_prefixes) > 1:
+        raise ValueError("Multiple meter registers found, only one is supported")
+    prefix = form.field_prefixes[0]
+
     files = {
         'oninputprocessing': (None, 'METER$SICHERN'),
         'p': (None, 'EAM'),
         'sessionkey': (None, session_key),
         'timeout': (None, '1800000'),
-        f'{field_prefix}_datum': (None, today),
-        f'{field_prefix}_ablesungV': (None, str(readout_kwh)),
-        'selected_read': (None, selected_read)
+        f'{prefix}_datum': (None, readout_date.isoformat()),
+        f'{prefix}_ablesungV': (None, str(readout_kwh)),
+        'selected_read': (None, form.selected_read),
     }
-    
-    response = requests.post(main_url, files=files)
-    _log_response("Submit readout", response)
-    # HTTP 200 does not mean the reading was accepted; the page text says why
-    _LOGGER.debug("Submit readout: portal reply: %s", _visible_text(response.text)[:10000])
-    _LOGGER.debug("Submit readout: reply scripts: %s", _inline_scripts(response.text)[:5000])
-    response.raise_for_status()
-
-    return response.status_code == 200
+    try:
+        response = requests.post(main_url, files=files, timeout=TIMEOUT)
+        _log_response("Submit readout", response)
+        _log_reply(response.text, session_key)
+        response.raise_for_status()
+    except requests.RequestException as err:
+        raise EamUncertainError(str(err)) from err
 
 
-def get_last_readout(
-    session_key: str, main_url: str, contract_account: str | None
-) -> tuple[int, str]:
-    """
-    Get the last submitted readout from the EAM portal.
-    
-    Args:
-        session_key: The session key from login
-        main_url: The main URL
-        contract_account: The configured contract account, or None if there is only one
-
-    Returns:
-        Tuple of (value: int, date: str) where date is in DD.MM.YYYY format
-
-    Raises:
-        ValueError: If the newest readout is missing or has an unexpected format
-        requests.RequestException: If the HTTP request fails
-    """
-    rows = _parse_rows(_open_history(session_key, main_url, contract_account))
-
-    # The page has one table per meter, so compare the dates of all rows instead
-    # of relying on their order. Value and date always come from the same row.
-    readouts = []
-    for cells in rows:
-        value_text = cells["Zählerstand"]
-        date_text = cells.get("Datum", "")
-        _LOGGER.debug("Meter history: row with date %r, value %r", date_text, value_text)
-        try:
-            readout_date = datetime.strptime(date_text, "%d.%m.%Y")
-        except ValueError as err:
-            raise ValueError(f"Unexpected last readout date: {date_text!r}") from err
-        readouts.append((readout_date, value_text))
-
-    _LOGGER.debug("Meter history: %d readouts", len(readouts))
-    if not readouts:
-        raise ValueError("Last readout not found")
-
-    # On equal dates, max() keeps the row listed first
-    readout_date, value_text = max(readouts, key=lambda readout: readout[0])
-
-    # Decimals are dropped, as the portal only accepts whole kWh
-    kWh_match = re.fullmatch(r'(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?\s*kWh', value_text)
-    if not kWh_match:
-        raise ValueError(f"Unexpected last readout value: {value_text!r}")
-
-    kWh_value = int(kWh_match.group(1).replace('.', ''))
-    date_str = readout_date.strftime("%d.%m.%Y")
-    _LOGGER.debug("Meter history: newest readout is %d kWh on %s", kWh_value, date_str)
-
-    return (kWh_value, date_str)
+def is_recorded(
+    username: str,
+    password: str,
+    main_url: str,
+    contract_account: str | None,
+    meters: frozenset[str],
+    readout: Readout,
+) -> bool:
+    """Log in again and return whether the history contains a reading."""
+    session_key = get_session_key(main_url, username, password)
+    return readout in get_readouts(session_key, main_url, contract_account, meters)[0]

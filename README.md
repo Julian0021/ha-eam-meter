@@ -1,7 +1,7 @@
 # EAM Meter Readout for Home Assistant
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/custom-components/hacs)
-![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)
+![Version](https://img.shields.io/badge/version-1.0.1-blue.svg)
 
 A custom Home Assistant integration that submits electricity meter readings to the EAM customer portal ([eam.mein-portal.de](https://eam.mein-portal.de/swp/eam/main.do)) and displays the most recent reading recorded there.
 
@@ -20,7 +20,8 @@ This is an unofficial project and is not affiliated with or endorsed by EAM.
 
 - Home Assistant 2024.11 or later
 - An EAM customer portal account
-- A `sensor`, `number` or `input_number` entity with device class `energy` that reports the meter reading in kWh
+- A `sensor` or `number` entity with device class `energy`, or an `input_number` entity, that contains the total meter reading. It must have an energy unit such as kWh, Wh or MWh.
+- At least one reading in the portal's history. If there is none yet, enter the first one on the portal.
 - A meter with a single register; meters with multiple registers, such as dual-tariff meters, are not supported
 
 ## Installation
@@ -44,7 +45,9 @@ This is an unofficial project and is not affiliated with or endorsed by EAM.
 4. Select the entity that contains your meter reading.
 5. If your login has more than one delivery point, select the one that the entity measures.
 
-To change the credentials, entity or delivery point later, open the menu of the integration entry and select **Reconfigure**.
+To change the credentials, entity or delivery point later, open the menu of the integration entry and select **Reconfigure**. To track a different meter, add a new entry instead, as the sensor's statistics would otherwise combine both meters.
+
+If the portal rejects the saved password, Home Assistant asks for the new one.
 
 ## Usage
 
@@ -54,9 +57,19 @@ To change the credentials, entity or delivery point later, open the menu of the 
 
 ### Service
 
-`eam_meter.submit_readout` submits the current value of the configured entity, rounded to the nearest whole kWh and dated today. It takes no parameters. Afterwards, it checks the portal's history and reports an error if the reading was not recorded.
+`eam_meter.submit_readout` submits the current value of the configured entity, converted to kWh, rounded down to a whole number and dated today.
 
-If the integration is set up more than once, the service submits only for the entry that was loaded last.
+Before submitting, it reads the current state from the portal. Nothing is sent if:
+
+- the portal already has a reading of this meter for the current calendar month
+- the value is not greater than the last recorded reading
+- the entity is a sensor that has not reported a value for more than 24 hours
+
+After a meter replacement, make sure that the entity shows the reading of the new meter. The first reading of a new meter cannot be compared with an earlier one.
+
+After each submission, the integration checks the portal's history and reports an error if the reading cannot be confirmed.
+
+If the integration is set up more than once, specify the entry with `config_entry_id`. You can select it under **Developer tools** > **Actions** and copy the ID from the YAML view.
 
 ### Example automation
 
@@ -81,11 +94,14 @@ automation:
 |---|---|
 | Invalid username or password | Check your portal login. |
 | Failed to connect to EAM portal | Check your internet connection and that the portal is available. The log contains the details. |
-| The readout was sent, but does not appear in the portal's history | Check the history in the portal before submitting again. The portal may have rejected the reading or not processed it yet. |
+| The readout was sent, but could not be confirmed | Check the history in the portal before submitting again. The portal may have recorded the reading, rejected it or not processed it yet. |
+| The portal currently does not accept a reading | A reading may already have been submitted today. |
+| No contract account could be matched to this meter | Enter a first reading for the meter on the portal, then try again. |
 | The configured delivery point or contract account was not found | Select the delivery point again with **Reconfigure**. |
 | Readout value must be greater than the last submitted readout | Check that the configured entity reports the total meter reading, not consumption over a period. |
 | A reading was already submitted this month | Wait until the next calendar month. Readings recorded outside Home Assistant also count. |
-| Multiple meter registers found | The meter has more than one register and is not supported. |
+| The meter has more than one register | This type of meter is not supported. |
+| No readings found in the portal's history | Enter a first reading on the portal. If there are readings, the portal may have changed or returned an error page. |
 
 To enable debug logging, add the following to `configuration.yaml` and restart Home Assistant:
 
@@ -95,9 +111,18 @@ logger:
     custom_components.eam_meter: debug
 ```
 
+## Development
+
+The tests use a simulated portal and do not contact EAM:
+
+```sh
+pip install -r tests/requirements.txt
+python -m pytest
+```
+
 ## Support
 
-Report problems through [GitHub Issues](https://github.com/Julian0021/ha-eam-meter/issues). Remove credentials and personal data from any logs you include.
+Report problems through [GitHub Issues](https://github.com/Julian0021/ha-eam-meter/issues). Debug logs can contain meter readings and text from the portal. Remove credentials and personal data before sharing them.
 
 ## Author
 

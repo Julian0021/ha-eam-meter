@@ -25,6 +25,7 @@ from .const import (
 )
 from .eam_api import (
     DeliveryPoint,
+    EamAccountNotFoundError,
     EamAuthError,
     get_delivery_points,
     get_session_key,
@@ -35,7 +36,13 @@ _LOGGER = logging.getLogger(__name__)
 
 ENTITY_SELECTOR = selector.EntitySelector(
     selector.EntitySelectorConfig(
-        domain=["sensor", "input_number", "number"], device_class="energy"
+        filter=[
+            selector.EntityFilterSelectorConfig(
+                domain=["sensor", "number"], device_class="energy"
+            ),
+            # These have no device class
+            selector.EntityFilterSelectorConfig(domain="input_number"),
+        ]
     )
 )
 PASSWORD_SELECTOR = selector.TextSelector(
@@ -130,6 +137,39 @@ class ConfigFlow(BaseConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Handle a login that the portal rejected."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the new password."""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            _, error = await self._async_call(
+                get_session_key,
+                MAIN_URL,
+                entry.data[CONF_USERNAME],
+                user_input[CONF_PASSWORD],
+            )
+            if error is None:
+                return self.async_update_reload_and_abort(
+                    entry, data={**entry.data, CONF_PASSWORD: user_input[CONF_PASSWORD]}
+                )
+            errors["base"] = error
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR}),
+            description_placeholders={"username": entry.data[CONF_USERNAME]},
+            errors=errors,
+        )
+
     async def async_step_meter(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -183,6 +223,8 @@ class ConfigFlow(BaseConfigFlow, domain=DOMAIN):
             return await self.hass.async_add_executor_job(func, *args), None
         except EamAuthError:
             return None, "invalid_auth"
+        except EamAccountNotFoundError:
+            return None, "account_not_found"
         except Exception as err:  # pylint: disable=broad-except
             _LOGGER.error("Error reading the EAM portal: %s", err)
             return None, "cannot_connect"

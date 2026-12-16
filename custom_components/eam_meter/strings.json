@@ -25,23 +25,37 @@
         "data": {
           "delivery_point": "Delivery point"
         }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The portal rejected the password for {username}. Enter the current password.",
+        "data": {
+          "password": "Password"
+        }
       }
     },
     "error": {
       "cannot_connect": "Failed to connect to EAM portal",
       "invalid_auth": "Invalid username or password",
-      "unknown": "Unexpected error occurred",
-      "password_required": "Enter the password for the new username"
+      "password_required": "Enter the password for the new username",
+      "account_not_found": "No contract account could be matched to this meter. Enter a first reading for it on the portal, then try again."
     },
     "abort": {
       "already_configured": "This delivery point is already configured",
-      "reconfigure_successful": "The configuration was updated"
+      "reconfigure_successful": "The configuration was updated",
+      "reauth_successful": "Signed in successfully"
     }
   },
   "services": {
     "submit_readout": {
       "name": "Submit readout",
-      "description": "Submit the current meter reading to the EAM portal"
+      "description": "Submit the current meter reading to the EAM portal",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integration entry",
+          "description": "The entry to submit a reading for. Only needed if there is more than one."
+        }
+      }
     }
   },
   "exceptions": {
@@ -57,23 +71,38 @@
     "readout_must_be_positive": {
       "message": "Readout value must be greater than 0"
     },
-    "coordinator_not_found": {
-      "message": "Data coordinator not found"
-    },
     "readout_too_low": {
       "message": "Readout value ({new_value} kWh) must be greater than the last submitted readout ({last_value} kWh)"
     },
     "already_submitted_this_month": {
       "message": "A reading was already submitted this month on {date}"
     },
-    "post_failed": {
-      "message": "Failed to post readout"
-    },
     "submit_failed": {
       "message": "Failed to submit readout: {error}"
     },
     "not_confirmed": {
-      "message": "The readout of {value} kWh was sent, but does not appear in the portal's history. Check the portal before submitting again."
+      "message": "The readout of {value} kWh was sent, but could not be confirmed. The portal may still have recorded it. Check the portal before submitting again."
+    },
+    "entry_required": {
+      "message": "EAM Meter is set up more than once. Select the entry to submit a reading for with config_entry_id."
+    },
+    "entry_not_loaded": {
+      "message": "The EAM Meter entry does not exist or is not loaded"
+    },
+    "invalid_unit": {
+      "message": "The entity must have an energy unit such as kWh, but has: {unit}"
+    },
+    "stale_readout": {
+      "message": "Entity {entity_id} has not reported a value for more than 24 hours"
+    },
+    "invalid_auth": {
+      "message": "The portal rejected the username or password"
+    },
+    "form_closed": {
+      "message": "The portal currently does not accept a reading for this meter. A reading may already have been submitted today."
+    },
+    "multiple_registers": {
+      "message": "The meter has more than one register and is not supported"
     }
   }
 }
