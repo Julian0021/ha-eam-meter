@@ -1,0 +1,10 @@
+"""Constants for the EAM Meter integration."""
+
+DOMAIN = "eam_meter"
+CONF_USERNAME = "username"
+CONF_PASSWORD = "password"
+CONF_ENTITY_ID = "entity_id"
+CONF_DELIVERY_POINT = "delivery_point"
+CONF_DELIVERY_POINT_NAME = "delivery_point_name"
+CONF_CONTRACT_ACCOUNT = "contract_account"
+MAIN_URL = "https://eam.mein-portal.de/swp/eam/main.do"

@@ -1,0 +1,79 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "EAM Zähler Einrichtung",
+        "description": "Geben Sie Ihre EAM Portal Zugangsdaten ein",
+        "data": {
+          "username": "Benutzername",
+          "password": "Passwort",
+          "entity_id": "Zählerstand Entität"
+        }
+      },
+      "reconfigure": {
+        "title": "EAM Zähler neu konfigurieren",
+        "description": "Lassen Sie das Passwort leer, um das bisherige beizubehalten.",
+        "data": {
+          "username": "Benutzername",
+          "password": "Passwort",
+          "entity_id": "Zählerstand Entität"
+        }
+      },
+      "meter": {
+        "title": "Zähler auswählen",
+        "description": "Dieser Portalzugang hat mehrere Lieferstellen. Wählen Sie die Lieferstelle, die die Entität misst.",
+        "data": {
+          "delivery_point": "Lieferstelle"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung zum EAM Portal fehlgeschlagen",
+      "invalid_auth": "Ungültiger Benutzername oder Passwort",
+      "unknown": "Ein unerwarteter Fehler ist aufgetreten",
+      "password_required": "Geben Sie das Passwort für den neuen Benutzernamen ein"
+    },
+    "abort": {
+      "already_configured": "Diese Lieferstelle ist bereits konfiguriert",
+      "reconfigure_successful": "Die Konfiguration wurde aktualisiert"
+    }
+  },
+  "services": {
+    "submit_readout": {
+      "name": "Zählerstand übermitteln",
+      "description": "Übermittelt den aktuellen Zählerstand an das EAM Portal"
+    }
+  },
+  "exceptions": {
+    "no_entity_configured": {
+      "message": "Keine Entität konfiguriert"
+    },
+    "entity_not_found": {
+      "message": "Entität {entity_id} nicht gefunden"
+    },
+    "invalid_readout_value": {
+      "message": "Ungültiger Zählerstand: {value}"
+    },
+    "readout_must_be_positive": {
+      "message": "Zählerstand muss größer als 0 sein"
+    },
+    "coordinator_not_found": {
+      "message": "Datenkoordinator nicht gefunden"
+    },
+    "readout_too_low": {
+      "message": "Zählerstand ({new_value} kWh) muss größer sein als der letzte übermittelte Zählerstand ({last_value} kWh)"
+    },
+    "already_submitted_this_month": {
+      "message": "Für diesen Monat wurde bereits am {date} ein Zählerstand übermittelt"
+    },
+    "post_failed": {
+      "message": "Übermittlung des Zählerstands fehlgeschlagen"
+    },
+    "submit_failed": {
+      "message": "Übermittlung fehlgeschlagen: {error}"
+    },
+    "not_confirmed": {
+      "message": "Der Zählerstand {value} kWh wurde gesendet, erscheint aber nicht in der Historie des Portals. Prüfen Sie das Portal, bevor Sie erneut übermitteln."
+    }
+  }
+}

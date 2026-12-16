@@ -1,0 +1,79 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "EAM Meter Setup",
+        "description": "Enter your EAM portal credentials",
+        "data": {
+          "username": "Username",
+          "password": "Password",
+          "entity_id": "Meter Reading Entity"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure EAM Meter",
+        "description": "Leave the password empty to keep the current one.",
+        "data": {
+          "username": "Username",
+          "password": "Password",
+          "entity_id": "Meter Reading Entity"
+        }
+      },
+      "meter": {
+        "title": "Select meter",
+        "description": "This portal login has more than one delivery point. Select the one the entity measures.",
+        "data": {
+          "delivery_point": "Delivery point"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to EAM portal",
+      "invalid_auth": "Invalid username or password",
+      "unknown": "Unexpected error occurred",
+      "password_required": "Enter the password for the new username"
+    },
+    "abort": {
+      "already_configured": "This delivery point is already configured",
+      "reconfigure_successful": "The configuration was updated"
+    }
+  },
+  "services": {
+    "submit_readout": {
+      "name": "Submit readout",
+      "description": "Submit the current meter reading to the EAM portal"
+    }
+  },
+  "exceptions": {
+    "no_entity_configured": {
+      "message": "No entity_id configured"
+    },
+    "entity_not_found": {
+      "message": "Entity {entity_id} not found"
+    },
+    "invalid_readout_value": {
+      "message": "Invalid readout value: {value}"
+    },
+    "readout_must_be_positive": {
+      "message": "Readout value must be greater than 0"
+    },
+    "coordinator_not_found": {
+      "message": "Data coordinator not found"
+    },
+    "readout_too_low": {
+      "message": "Readout value ({new_value} kWh) must be greater than the last submitted readout ({last_value} kWh)"
+    },
+    "already_submitted_this_month": {
+      "message": "A reading was already submitted this month on {date}"
+    },
+    "post_failed": {
+      "message": "Failed to post readout"
+    },
+    "submit_failed": {
+      "message": "Failed to submit readout: {error}"
+    },
+    "not_confirmed": {
+      "message": "The readout of {value} kWh was sent, but does not appear in the portal's history. Check the portal before submitting again."
+    }
+  }
+}
